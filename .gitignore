@@ -53,9 +53,11 @@ original_paper/
 identifiers.csv
 # Qualtrics csv file containing identifying information (Prolific IDs, IP addresses and locations).
 data/raw/qualtrics-raw.csv
+data/raw/phase2-raw-data.csv
 
 # css file connecting new participant IDs to Prolific IDs
 data/raw/participants.csv
+data/raw/phase2-participants.csv
 
 # OS / editor
 .DS_Store

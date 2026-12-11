@@ -6,7 +6,7 @@ author: "Natalie Sarmiento (sarmien2@stanford.edu)"
 ```{r}
 library(tidyverse)
 
-# Reading in the csv downloaded from Qualtrics
+# Reading in the csv downloaded from Qualtrics. Changed the file to phase 2-raw-data.csv when deidentifying the phase 2 data.
 rawData <- read.csv('/users/nataliework/Downloads/psych251/sarmien22026/data/raw/qualtrics-raw.csv')
 
 # removing additional rows added by qualtrics and sensitive metadata, keeping Finished
@@ -42,7 +42,7 @@ cleanedData <- cleanedData %>%
 
 
 
-# creating new csv files to add to the repo
+# Creating new csv files to add to the repo. Changed the name of both files to include phase 2 at the beginning when deidentifying the phase 2 data.
 write.csv(cleanedData, '/users/nataliework/Downloads/psych251/sarmien22026/data/cleaned-data.csv')
 
 write.csv(prolificIDs, '/users/nataliework/Downloads/psych251/sarmien22026/data/raw/participants.csv')

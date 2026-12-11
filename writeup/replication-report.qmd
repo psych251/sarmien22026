@@ -106,10 +106,14 @@ Phase 2: <https://stanforduniversity.qualtrics.com/jfe/form/SV_0Gnw8kc7HL3sYVU> 
 | Tool and model | What it was used for | How you checked the output |
 |---|---|---|
 | *Claude Code (Claude Opus 5.5)* | *Checked code I had written for "deidentify-data.qmd" and corrected mistakes made* | *Read through each change to make sure only what I asked was done.* |
-| *Claude Code (Claude Opus 5.5)* | *Rewrote alll analyses code* | *Read through each change and double checked with the numbers listed in the original paper. In the case of reverse coding items, I went and checked the referenced papers listed for each measure to make sure the analyses were coding items correctly.* |
+| *Claude Code (Claude Opus 5.5)* | *Rewrote all analyses code* | *Read through each change and double checked with the numbers listed in the original paper. In the case of reverse coding items, I went and checked the referenced papers listed for each measure to make sure the analyses were coding items correctly.* |
 | *Claude Code (Claude Opus 5.5)* | *Rewrote power analysis for phase 2* | *Read through each change to make sure the power analysis made sense on a conceptual level.* |
 | *Claude Code (Claude Opus 5.5)* | *Conducted a robustness check of the code and added code to show this using a table under exploratory analyses* | *Read through the robustness check and decided whether it would make sense to include the table given that it found participants I excluded would not have been excluded in the original paper.* |
 | *Claude Code (Claude Opus 5.5)* | *Updated the way exclusions were handled in the code for phase 1* | *Checked the logic made sense for how to determine whether someone was excluded or not.* |
+| *Claude Code (Claude Opus 5.5)* | *Updated the code to produce the phase 1 and phase 2 figure based on the Experimentology chapter on visualization.* | *Asked Claude to make adjustments based on what I believed would show the data in the most straightforward way. Checked to make sure the values that were plotted were accurate to the findings.* |
+| *Claude Code (Claude Opus 5.5)* | *Updated the analyses code to match the new exclusion criteria in phase 2.* | *Checked the logic for each exclusion criteria against what I wrote in the preregistration.* |
+| *Claude Code (Claude Opus 5.5)* | *Created new code for the additional mediation analysis in phase 2.* | *Compared the findings in the mediation analysis to those in the original paper given the findings of phase 2 to ensure the correct analysis was completed..* |
+| *Claude Code (Claude Opus 5.5)* | *Created code for exploratory analyzes on differences in the demographics of each phase's sample.* | *Checked to make sure only the three demographics I was interested were analyzed.* |
 
 The purpose of the table above is to list any AI use for this project. 
 
@@ -158,8 +162,10 @@ score_scales <- function(d) {
 # NULL if that phase's file does not exist yet, which is how every section below knows to
 # skip itself. `steps` keeps everyone remaining after each exclusion, for the funnel table.
 # `eligibility = FALSE` skips the eligibility step (a deviation from the preregistration; see
-# Deviations), for the robustness check under Exploratory analyses.
-read_phase <- function(file, eligibility = TRUE) {
+# Deviations), for the robustness check under Exploratory analyses. `phase2_rules = TRUE`
+# applies the Phase 2 exclusion changes (Changes from Phase 1, row 6): the broader Jewish
+# criterion and the funnel-debrief exclusion. Phase 1 had no funnel debrief.
+read_phase <- function(file, eligibility = TRUE, phase2_rules = FALSE) {
   if (!file.exists(file)) return(NULL)
   # `condition` is the assigned condition, from the Condition embedded data field that the
   # Qualtrics randomizer sets (labelled in deidentify-data.qmd).
@@ -185,9 +191,29 @@ read_phase <- function(file, eligibility = TRUE) {
     filter(complete, Resident %in% 2, !(IdentitySelect %in% 2 & !white_race(complete)))
   } else complete
 
-  jewish   <- filter(eligible, Religion %in% 4)
+  # Jewish criterion. Phase 1: religious affiliation is Jewish (Religion == 4). Phase 2, kept if:
+  # - Religion == 4 (Jewish); or
+  # - Religion == 10 ("Spiritual but not religious") and they identify as Jewish elsewhere:
+  #   IdentitySelect 2 or 3 (Jewish, or both White and Jewish), or "Another term" race text
+  #   (Race_7_TEXT) mentions Jew/Jewish, or the minority group they wrote at the start of the
+  #   study (IdentitySalient_1_TEXT) mentions Jew/Jewish; or
+  # - Religion == 12 ("Other (please specify)") and the write-in (Religion_12_TEXT) mentions
+  #   Jew, Jewish or Judaism.
+  # Any other religion code is excluded.
+  says_jewish <- function(x) grepl("jew|juda", x, ignore.case = TRUE)
+  jewish <- if (phase2_rules) {
+    filter(eligible,
+           Religion %in% 4 |
+             (Religion %in% 10 & (IdentitySelect %in% c(2, 3) | says_jewish(Race_7_TEXT) |
+                                    says_jewish(IdentitySalient_1_TEXT))) |
+             (Religion %in% 12 & says_jewish(Religion_12_TEXT)))
+  } else filter(eligible, Religion %in% 4)
   attended <- filter(jewish, AttentionCheck %in% 3)
-  minority <- filter(attended, assigned == "Control" | IdentitySalient %in% 1) |> score_scales()
+  # Phase 2 only: guessed the hypothesis early in the funnel debrief (FunnelCoding == 1, coded
+  # by hand from FunnelDebrief1-3; 0 = did not guess). Applied before the Cook's D step, so
+  # outliers are computed on the sample that remains.
+  unaware  <- if (phase2_rules) filter(attended, !(FunnelCoding %in% 1)) else attended
+  minority <- filter(unaware, assigned == "Control" | IdentitySalient %in% 1) |> score_scales()
 
   # Outliers, as in the original (p. 9): Cook's D for the ANOVA of condition on perceived
   # personal contributions to diversity, excluding anyone whose D is more than 3 SD above the
@@ -200,12 +226,26 @@ read_phase <- function(file, eligibility = TRUE) {
   d_cutoff <- mean(minority$cooks_d, na.rm = TRUE) + 3 * sd(minority$cooks_d, na.rm = TRUE)
   keep <- filter(minority, is.na(cooks_d) | is.na(d_cutoff) | cooks_d <= d_cutoff)
 
-  list(started = started, keep = keep, cooks_d_cutoff = d_cutoff,
-       steps = list(`Started` = started, `Finished the study` = complete,
-                    `Eligible: US resident, identifies as White` = eligible,
-                    `Religion is Jewish` = jewish, `Passed the attention check` = attended,
-                    `Intervention: said they belong to a minority group` = minority,
-                    `Not an outlier (Cook's D)` = keep))
+  steps <- list(`Started` = started, `Finished the study` = complete,
+                `Eligible: US resident, identifies as White` = eligible,
+                `Religion is Jewish` = jewish, `Passed the attention check` = attended)
+  if (phase2_rules) {
+    names(steps)[names(steps) == "Religion is Jewish"] <- "Identifies as Jewish (any question)"
+    steps[["Did not guess the hypothesis (funnel debrief)"]] <- unaware
+  }
+  steps[["Intervention: said they belong to a minority group"]] <- minority
+  steps[["Not an outlier (Cook's D)"]] <- keep
+  list(started = started, keep = keep, cooks_d_cutoff = d_cutoff, steps = steps)
+}
+
+# Participants remaining after each exclusion step, by condition, for one phase's read_phase().
+exclusion_table <- function(p) {
+  imap_dfr(p$steps, ~ count(.x, condition = assigned) |> mutate(Step = .y)) |>
+    mutate(Step = factor(Step, levels = names(p$steps)),
+           condition = coalesce(condition, "Condition unknown")) |>
+    pivot_wider(names_from = condition, values_from = n, values_fill = 0) |>
+    complete(Step) |>
+    mutate(across(-Step, ~ replace_na(.x, 0)), Total = rowSums(across(-Step)))
 }
 
 # Per-condition summary of one outcome: n, mean, SD and 95% CI. The original study enters
@@ -241,31 +281,66 @@ diff_ci <- function(s) {
 }
 
 # Side-by-side figure: condition means with 95% CIs for any number of studies, on the same
-# axes and in the order given. Each study is a condition_summary()-style tibble.
+# axes and in the order given. Each study is a condition_summary()-style tibble. Following
+# Experimentology ch. 15: a line joins each study's two condition means so the effect reads as
+# a slope, colours are colourblind-safe (Okabe-Ito), and non-data ink (minor and vertical
+# gridlines) is removed.
 comparison_plot <- function(..., outcome = key_outcome) {
   studies <- list(...)
   studies <- studies[!map_lgl(studies, ~ is.null(.x) || nrow(.x) == 0)]
+  cond_labels <- c("Control", "Identity salient")
+  # Each study sits at a fixed offset within its condition, so means and labels line up
+  width <- 0.4
+  offsets <- setNames(seq(-width / 2, width / 2, length.out = length(studies)), names(studies))
+  if (length(studies) == 1) offsets[] <- 0
   df <- imap_dfr(studies, ~ mutate(.x, Study = .y)) |>
     mutate(Study = factor(Study, levels = names(studies)),
-           condition = factor(condition, levels = c("Control", "Intervention"),
-                              labels = c("Control", "Identity salient")),
+           condition = factor(condition, c("Control", "Intervention"), cond_labels),
+           x = as.integer(condition) + offsets[as.character(Study)],
            label = sprintf("n = %d", n))
-  colours <- setNames(c("grey45", "#1E6E76", "#B8792A")[seq_along(studies)], names(studies))
-  dodge <- position_dodge(width = 0.5)
-  ggplot(df, aes(x = condition, y = mean, colour = Study)) +
-    geom_pointrange(aes(ymin = ci_low, ymax = ci_high), position = dodge, size = 0.6) +
-    geom_text(aes(y = ci_low, label = label), position = dodge, vjust = 1.6, size = 3,
-              show.legend = FALSE) +
-    scale_y_continuous(limits = if (outcome %in% c("diversity", "white_priv")) c(1, 7),
-                       breaks = if (outcome %in% c("diversity", "white_priv")) 1:7 else waiver()) +
-    scale_colour_manual(values = colours) +
-    labs(x = "Condition", y = outcome_labels[[outcome]], colour = NULL) +
-    theme_minimal(base_size = 12) +
-    theme(legend.position = "top")
+  # Colourblind-safe (Okabe-Ito): black, blue, orange
+  colours <- setNames(c("black", "#0072B2", "#E69F00")[seq_along(studies)], names(studies))
+  likert <- outcome %in% c("diversity", "white_priv")
+  ggplot(df, aes(x = x, y = mean, colour = Study, group = Study)) +
+    geom_line(linewidth = 0.6) +
+    geom_pointrange(aes(ymin = ci_low, ymax = ci_high), size = 0.7, linewidth = 0.9) +
+    geom_text(aes(y = ci_low, label = label), vjust = 1.6, size = 3.6, show.legend = FALSE) +
+    scale_x_continuous(breaks = seq_along(cond_labels), labels = cond_labels,
+                       limits = c(0.5, 2.5)) +
+    scale_y_continuous(limits = if (likert) c(1, 7), breaks = if (likert) 1:7 else waiver()) +
+    scale_colour_manual(values = colours, name = NULL) +
+    labs(x = "Condition", y = str_wrap(outcome_labels[[outcome]], 28)) +
+    theme_minimal(base_size = 13) +
+    theme(panel.grid.minor = element_blank(), panel.grid.major.x = element_blank(),
+          legend.position = "right")
 }
 
+# ORIGINAL FIGURE, kept in case I want to go back to it for the final report. To use it,
+# uncomment this block and comment out (or delete) the comparison_plot() above.
+# comparison_plot <- function(..., outcome = key_outcome) {
+#   studies <- list(...)
+#   studies <- studies[!map_lgl(studies, ~ is.null(.x) || nrow(.x) == 0)]
+#   df <- imap_dfr(studies, ~ mutate(.x, Study = .y)) |>
+#     mutate(Study = factor(Study, levels = names(studies)),
+#            condition = factor(condition, levels = c("Control", "Intervention"),
+#                               labels = c("Control", "Identity salient")),
+#            label = sprintf("n = %d", n))
+#   colours <- setNames(c("grey45", "#1E6E76", "#B8792A")[seq_along(studies)], names(studies))
+#   dodge <- position_dodge(width = 0.5)
+#   ggplot(df, aes(x = condition, y = mean, colour = Study)) +
+#     geom_pointrange(aes(ymin = ci_low, ymax = ci_high), position = dodge, size = 0.6) +
+#     geom_text(aes(y = ci_low, label = label), position = dodge, vjust = 1.6, size = 3,
+#               show.legend = FALSE) +
+#     scale_y_continuous(limits = if (outcome %in% c("diversity", "white_priv")) c(1, 7),
+#                        breaks = if (outcome %in% c("diversity", "white_priv")) 1:7 else waiver()) +
+#     scale_colour_manual(values = colours) +
+#     labs(x = "Condition", y = outcome_labels[[outcome]], colour = NULL) +
+#     theme_minimal(base_size = 12) +
+#     theme(legend.position = "top")
+# }
+
 phase1 <- read_phase(phase1_file)
-phase2 <- read_phase(phase2_file)
+phase2 <- read_phase(phase2_file, phase2_rules = TRUE)
 have_data   <- !is.null(phase1)
 have_phase2 <- !is.null(phase2)
 
@@ -413,12 +488,7 @@ keep    <- phase1$keep
 ```{r}
 #| label: funnel
 #| eval: !expr have_data
-imap_dfr(phase1$steps, ~ count(.x, condition = assigned) |> mutate(Step = .y)) |>
-  mutate(Step = factor(Step, levels = names(phase1$steps)),
-         condition = coalesce(condition, "Condition unknown")) |>
-  pivot_wider(names_from = condition, values_from = n, values_fill = 0) |>
-  complete(Step) |>
-  mutate(across(-Step, ~ replace_na(.x, 0)), Total = rowSums(across(-Step))) |>
+exclusion_table(phase1) |>
   knitr::kable(caption = "Participants remaining after each exclusion step, by condition. Differences between conditions in attrition or exclusion are a threat to validity and should be discussed.")
 ```
 
@@ -694,6 +764,13 @@ if (!have_phase2) {
 ```
 
 ```{r}
+#| label: phase2-funnel
+#| eval: !expr have_phase2
+exclusion_table(phase2) |>
+  knitr::kable(caption = "Phase 2: participants remaining after each exclusion step, by condition.")
+```
+
+```{r}
 #| label: phase2-results
 #| eval: !expr have_phase2
 p2_key   <- condition_summary(phase2)
@@ -708,6 +785,93 @@ if (!is.null(p2_stats)) {
 ```
 
 ```{r}
+#| label: phase2-secondary
+#| eval: !expr have_phase2
+# The same three one-way ANOVAs as Phase 1 (key outcome, White privilege awareness, intergroup
+# bias), with the original's and Phase 1's results alongside.
+fmt_test <- function(F, df2, p, eta2p) sprintf("F(1, %d) = %.2f, p = %s, η²p = %.3f", df2, F, fmt_p(p), eta2p)
+map_dfr(c(key_outcome, "white_priv", "bias"), function(o) {
+  ot <- filter(original_tests, outcome == o)
+  r1 <- if (have_data) diff_ci(condition_summary(phase1, o))
+  r2 <- diff_ci(condition_summary(phase2, o))
+  tibble(Outcome = outcome_labels[[o]],
+         Original = fmt_test(ot$F, ot$df2, ot$p, ot$eta2p),
+         `Phase 1` = if (is.null(r1)) "not enough data" else fmt_test(r1$F, r1$df2, r1$p, r1$eta2p),
+         `Phase 2` = if (is.null(r2)) "not enough data" else fmt_test(r2$F, r2$df2, r2$p, r2$eta2p),
+         `Phase 2 difference [95% CI]` = if (is.null(r2)) "" else
+           sprintf("%.2f [%.2f, %.2f]", r2$estimate, r2$ci_low, r2$ci_high),
+         # Cohen's d: difference in means / pooled within-condition SD (diff_ci()), the same
+         # definition used for the original and Phase 1 in the Replication assessment table.
+         `Phase 2 Cohen's d` = if (is.null(r2)) "" else sprintf("%.2f", r2$d))
+}) |>
+  knitr::kable(caption = "Phase 2: one-way ANOVAs of condition on each outcome. The first row is the key analysis. Differences are identity salient minus control.")
+```
+
+```{r}
+#| label: phase2-mediation
+#| eval: !expr have_phase2
+# Simple mediation, as in PROCESS model 4: X = condition (identity salient = 1, control = 0),
+# M = perceived personal contributions to diversity, Y = intergroup bias (White minus minority
+# warmth). a: M ~ X; b and c' (direct effect): Y ~ X + M; c (total effect): Y ~ X. The
+# indirect effect a*b is tested with a percentile bootstrap, 5000 resamples, fixed seed.
+# Uses participants with both a diversity and a bias score.
+med <- phase2$keep |>
+  filter(!is.na(diversity), !is.na(bias)) |>
+  transmute(X = as.numeric(assigned == "Intervention"), M = diversity, Y = bias)
+
+med_paths <- function(d) {
+  a <- coef(lm(M ~ X, data = d))[["X"]]
+  fy <- coef(lm(Y ~ X + M, data = d))
+  c(a = a, b = fy[["M"]], direct = fy[["X"]], total = coef(lm(Y ~ X, data = d))[["X"]],
+    indirect = a * fy[["M"]])
+}
+
+if (nrow(med) > 10 && n_distinct(med$X) == 2) {
+  est <- med_paths(med)
+  set.seed(251)
+  boots <- replicate(5000, med_paths(med[sample(nrow(med), replace = TRUE), ]))
+  ci <- apply(boots, 1, quantile, probs = c(0.025, 0.975))
+  # Conventional (OLS) p values for the a, b, direct and total paths; the bootstrap CI is the
+  # test of the indirect effect.
+  p_of <- function(fit, term) summary(fit)$coefficients[term, "Pr(>|t|)"]
+  fit_m <- lm(M ~ X, data = med); fit_y <- lm(Y ~ X + M, data = med); fit_c <- lm(Y ~ X, data = med)
+  tibble(Path = c("a: condition → diversity", "b: diversity → bias (controlling for condition)",
+                  "c′: direct effect of condition on bias", "c: total effect of condition on bias",
+                  "a × b: indirect effect"),
+         Estimate = sprintf("%.2f", est),
+         `95% bootstrap CI` = sprintf("[%.2f, %.2f]", ci[1, ], ci[2, ]),
+         p = c(fmt_p(p_of(fit_m, "X")), fmt_p(p_of(fit_y, "M")), fmt_p(p_of(fit_y, "X")),
+               fmt_p(p_of(fit_c, "X")), "—")) |>
+    knitr::kable(caption = sprintf("Phase 2: mediation of the effect of condition on intergroup bias by perceived personal contributions to diversity (PROCESS model 4 equivalent; N = %d; 5000 bootstrap resamples).", nrow(med)))
+} else {
+  message("Mediation not run: not enough Phase 2 participants with diversity and bias scores.")
+}
+```
+
+```{r}
+#| label: phase2-pooled
+#| eval: !expr have_phase2 && have_data
+# Exploratory: the key test on Phase 1 and Phase 2 pooled. Each phase keeps its own exclusion
+# rule (Phase 2 adds the funnel-debrief and broader Jewish criteria), so the pooled sample mixes
+# two rules. Pooling ignores phase; the second row adds phase as a covariate for comparison.
+pooled <- list(keep = bind_rows(
+  phase1$keep |> select(assigned, diversity) |> mutate(phase = "Phase 1"),
+  phase2$keep |> select(assigned, diversity) |> mutate(phase = "Phase 2")))
+pooled_stats <- diff_ci(condition_summary(pooled))
+fit_phase <- lm(diversity ~ assigned + phase, data = filter(pooled$keep, !is.na(diversity)))
+ph <- summary(fit_phase)$coefficients["assignedIntervention", ]
+ph_ci <- confint(fit_phase)["assignedIntervention", ]
+tibble(Analysis = c("Pooled, one-way ANOVA", "Pooled, controlling for phase"),
+       N = c(pooled_stats$N, nobs(fit_phase)),
+       `Difference [95% CI]` = c(sprintf("%.2f [%.2f, %.2f]", pooled_stats$estimate,
+                                         pooled_stats$ci_low, pooled_stats$ci_high),
+                                 sprintf("%.2f [%.2f, %.2f]", ph[["Estimate"]], ph_ci[1], ph_ci[2])),
+       `Cohen's d` = c(sprintf("%.2f", pooled_stats$d), "—"),
+       p = c(fmt_p(pooled_stats$p), fmt_p(ph[["Pr(>|t|)"]]))) |>
+  knitr::kable(caption = "Exploratory: key test (perceived personal contributions to diversity, identity salient minus control) on Phase 1 and Phase 2 pooled.")
+```
+
+```{r}
 #| label: fig-phase2
 #| eval: !expr have_phase2
 #| fig-cap: "Mean perceived personal contributions to diversity (1–7) by condition: original study, Phase 1 replication, and Phase 2 extension. Error bars are 95% confidence intervals."
@@ -718,28 +882,54 @@ comparison_plot(Original = original_key,
                 `Phase 2: extension` = condition_summary(phase2))
 ```
 
+## Additional Exploratory Analyses
+
+The table below shows descriptive statistics for some of the demographics of the participants in Phase 1 and Phase 2. Exploratory analyses on the differences in samples between each phase are also listed. I was curious whether any of the demographics differed drastically and could potentially account for the different findings in phase 2. Only age, political affiliation, and religious level were analyzed.
+
+```{r}
+#| label: phase2-demographics
+#| eval: !expr have_phase2 && have_data
+# Exploratory (not preregistered): do the analysed samples of the two phases differ in their
+# demographics? Each phase's analysed sample (after its own exclusion rule) is compared.
+demo_both <- bind_rows(phase1$keep |> mutate(Phase = "Phase 1"),
+                       phase2$keep |> mutate(Phase = "Phase 2")) |>
+  mutate(Phase = factor(Phase),)
+
+# mean (SD) by phase, Welch t test, and Wilcoxon rank-sum test (the 1-7
+# ratings are ordinal, so the rank test is shown alongside).
+numeric_demo <- c(Age = "Age",
+                  PoliticalAff = "Political views (1-7)",
+                  ReligiousLevel = "Religiousness (1-7)")
+map_dfr(names(numeric_demo), function(v) {
+  d <- filter(demo_both, !is.na(.data[[v]]))
+  m <- d |> group_by(Phase) |>
+    summarise(s = sprintf("%.2f (%.2f)", mean(.data[[v]]), sd(.data[[v]])), .groups = "drop")
+  tt <- t.test(reformulate("Phase", v), data = d)
+  wt <- suppressWarnings(wilcox.test(reformulate("Phase", v), data = d))
+  tibble(Measure = numeric_demo[[v]],
+         `Phase 1, M (SD)` = m$s[m$Phase == "Phase 1"],
+         `Phase 2, M (SD)` = m$s[m$Phase == "Phase 2"],
+         `Welch t test` = sprintf("t(%.1f) = %.2f, p = %s", tt$parameter, tt$statistic, fmt_p(tt$p.value)),
+         `Wilcoxon p` = fmt_p(wt$p.value))
+}) |>
+  knitr::kable(caption = "Exploratory: demographics of the analysed samples, Phase 1 vs Phase 2.")
+```
+
 ## Discussion
 
-::: {.callout-tip icon=false}
-## Guidance
+Contrary to expectation, Phase 2 did not replicate the findings from the original study nor the findings from Phase 1 despite being a best-practices upgrade. In phase 2, I found an effect size of d = -0.50 with the estimated difference in the variation between groups to be -0.51 with a 95% confidence interval between -0.91 and -0.10. This is vastly different from the original study's findings of an effect size of d = 0.41 with the estimated difference in condition means to be 0.47 with a 95% confidence interval between 0.02 and 0.92. The phase 2 findings were also vastly different from the phase 1 findings of an effect size of d = 0.46 with the estimated difference in the variation between groups to be 0.51 with a 95% confidence interval between 0.07 and 0.95. 
 
-Compare Phase 2 with Phase 1 and with the original, using the Key statistics table and the figure
-above. Did the precision improve as you expected? For a rescue, did addressing the plausible
-reasons recover the effect? For a scientific extension, what does the new condition show? End
-with what the two phases together say about the original finding.
-:::
+These results were surprising to me given the success of the phase 1 replication and my reasoning for the changes made in phase 2. All survey questions remained the same but appeared different to what was originally presented. The switch from horizontal to vertical response options and the randomization of item presentation within a construct were changes implemented in this phase to reduce any order effects that may have accounted for the findings in phase 1. I had expected both of these changes to improve the precision of the findings by reducing the original effect to a smaller effect, but I had not expected the effect to go in the complete opposite direction. The phase 2 results indicate a strong effect in the opposite direction from the findings in the original study and phase 1 such that participants in the minority identity salient condition reported lower perceived personal contributions to diversity.
+
+The pooled sample from both phases returned a Cohen's d of 0. This was expected after knowing that both phases found effect sizes in the opposite direction. Further exploratory analyses indicated potential demographic differences in the sample collected at phase 1 and phase 2. T-tests indicated a statistically significant difference in the average age and average political views between the phase 1 and phase 2 sample. However, when taking into consideration the actual average ages (48.46 and 41.27 years respectively) and political views (both samples between liberal and somewhat liberal), it is unlikely that a difference in demographics led to the effect size flipping direction. 
+
+Overall, it is possible that the effect found in Experiment 3 of Rios et al., (2024) is not an actual effect that exists. The findings from phase 1 and phase 2 do not give confidence that an effect in either direction exists. Instead, the effect may be due to a small sample size from an already limited participant pool found on Prolific.  
+
 
 # Data and code availability
 
-::: {.callout-tip icon=false}
-## Guidance
-
-Edit the statement below to match what you are actually sharing. Anonymized data and all code
-should be public; if something cannot be shared, say what and why.
-:::
-
 The experiment code, the anonymized data, and the code that produces every number in this
-report are available at <https://github.com/psych251/sarmien22026>. The experiment itself can be
-taken at <https://stanforduniversity.qualtrics.com/jfe/form/SV_43jmv6cifQIKifI>. The data contain no names, email addresses,
+report are available at <https://github.com/psych251/sarmien22026>. The phase 1 experiment can be
+taken at <https://stanforduniversity.qualtrics.com/jfe/form/SV_43jmv6cifQIKifI>. The phase 2 experiment can be taken at <https://stanforduniversity.qualtrics.com/jfe/form/SV_0Gnw8kc7HL3sYVU>. The data contain no names, email addresses,
 IP addresses, or Prolific IDs; the file linking participants to their Prolific IDs is kept
 privately for payment and is not shared.
