@@ -95,9 +95,10 @@ outcome_labels <- c(diversity  = "Perceived personal contributions to diversity"
 ## Project links
 
 - **Original paper:** Rios, K., Finkelshteyn, S., Markman, K. D., & Cohen, A. B. (2024). Jewish Americans’ identity salience and effects on attitudes toward diversity. *Scientific Reports, 14*, 21676. <https://doi.org/10.1038/s41598-024-72753-w>
-- **Preregistration:** [OSF registration](https://osf.io/g8p3j) *(registered 2026-10-30, before final data collection)*
+- **Preregistration:** Phase 1: [OSF registration](https://osf.io/g8p3j) *(registered 2026-10-30, before final data collection)*.
+Phase 2: [OSF registration](https://osf.io/z9tmf) *(registered 2026-11-22, before final data collection)*.
 - **Live experiment:** Phase 1: <https://stanforduniversity.qualtrics.com/jfe/form/SV_43jmv6cifQIKifI> (take the study exactly as participants did).
-Phase 2: <https://stanforduniversity.qualtrics.com/jfe/form/SV_0Gnw8kc7HL3sYVU> (take the study exactly as participants did)
+Phase 2: <https://stanforduniversity.qualtrics.com/jfe/form/SV_0Gnw8kc7HL3sYVU> (take the study exactly as participants did).
 - **Repository:** <https://github.com/psych251/sarmien22026> (experiment code, data, and this report)
 :::
 
